@@ -46,7 +46,7 @@ def curl(url, accept, out=None):
 
 
 def signing_hashes(apk):
-    r = subprocess.run(["apksigner", "verify", "--print-certs", apk],
+    r = subprocess.run(["java", "-jar", "/usr/bin/apksigner", "verify", "--print-certs", apk],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise ValueError("chữ ký APK không hợp lệ: " + r.stderr.strip()[:300])
