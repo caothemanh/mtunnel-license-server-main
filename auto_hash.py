@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tải APK từ GitHub Release mới nhất, kiểm tra chữ ký, tự thêm signing hash + dex hash vào allow-list.
 Tin mọi APK có chữ ký hợp lệ nằm trong release của repo đã cấu hình."""
-import fcntl, hashlib, json, os, pwd, re, subprocess, sys, tempfile, zipfile
+import fcntl, hashlib, json, os, pwd, re, shutil, subprocess, sys, tempfile, zipfile
 
 INSTALL = "/opt/mtunnel"
 CONF = "/etc/mtunnel"          # chỉ root đọc/ghi
@@ -46,7 +46,12 @@ def curl(url, accept, out=None):
 
 
 def signing_hashes(apk):
-    r = subprocess.run(["java", "-jar", "/usr/bin/apksigner", "verify", "--print-certs", apk],
+    tool = shutil.which("apksigner")
+    if not tool:
+        raise ValueError("chưa cài apksigner")
+    # có distro cài apksigner là file JAR, có distro là script
+    cmd = ["java", "-jar", tool] if zipfile.is_zipfile(tool) else [tool]
+    r = subprocess.run(cmd + ["verify", "--print-certs", apk],
                        capture_output=True, text=True)
     if r.returncode != 0:
         raise ValueError("chữ ký APK không hợp lệ: " + r.stderr.strip()[:300])
