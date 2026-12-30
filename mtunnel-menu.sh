@@ -1913,6 +1913,62 @@ device_token_menu() {
     done
 }
 
+auto_hash_menu() {
+    local lib=/usr/local/lib/mtunnel conf=/etc/mtunnel
+    echo -e "${CYAN}${BOLD}TỰ ĐỘNG LẤY HASH TỪ GITHUB RELEASE${NC}"
+    echo -e "  ${CYAN}[1]${NC} Cài đặt / bật (kiểm tra mỗi 10 phút)"
+    echo -e "  ${CYAN}[2]${NC} Chạy ngay"
+    echo -e "  ${CYAN}[3]${NC} Xem log"
+    echo -e "  ${CYAN}[4]${NC} Tắt"
+    echo -e "  ${CYAN}[5]${NC} Quay lại"
+    read -p "Chon [1-5]: " AH
+    case "$AH" in
+        1)
+            install -d -m 700 "$conf"; install -d -m 755 "$lib"
+            if ! command -v apksigner >/dev/null; then
+                apt-get update && apt-get install -y apksigner || { echo -e "${RED}Cai apksigner that bai.${NC}"; return 1; }
+            fi
+            curl -fsSL "${PANEL_GITHUB_RAW}/auto_hash.py?_=$(date +%s)" -o "$lib/auto_hash.py.new" \
+                && python3 -m py_compile "$lib/auto_hash.py.new" \
+                && mv "$lib/auto_hash.py.new" "$lib/auto_hash.py" \
+                || { echo -e "${RED}Tai auto_hash.py that bai.${NC}"; return 1; }
+            local cur repo token
+            cur=$(cat "$conf/apk_repo" 2>/dev/null); cur=${cur:-caothemanh/UnlimitedVPN}
+            read -p "Repo chua release APK [$cur]: " repo
+            echo "${repo:-$cur}" > "$conf/apk_repo"
+            read -s -p "GitHub token (chi can cho repo private, Enter = giu nguyen): " token; echo ""
+            [ -n "$token" ] && (umask 077; echo "$token" > "$conf/apk_token")
+            cat > /etc/systemd/system/mtunnel-autohash.service << UNIT
+[Unit]
+Description=MTunnel auto dex hash
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 $lib/auto_hash.py
+UNIT
+            cat > /etc/systemd/system/mtunnel-autohash.timer << UNIT
+[Unit]
+Description=MTunnel auto dex hash timer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target
+UNIT
+            systemctl daemon-reload
+            systemctl enable mtunnel-autohash.timer && systemctl restart mtunnel-autohash.timer
+            python3 "$lib/auto_hash.py"
+            ;;
+        2) python3 "$lib/auto_hash.py" && echo -e "${GREEN}Xong.${NC}" ;;
+        3) journalctl -u mtunnel-autohash -n 30 --no-pager ;;
+        4) systemctl disable --now mtunnel-autohash.timer ;;
+    esac
+}
+
 uninstall_all() {
     echo -e "${RED}${BOLD}GỠ CÀI ĐẶT MTUNNEL LICENSE SERVER${NC}"
     echo -e "${BLUE}─────────────────────────────────────────────────${NC}"
@@ -1934,6 +1990,8 @@ uninstall_all() {
     systemctl stop mtunnel-license 2>/dev/null || true
     systemctl disable mtunnel-license 2>/dev/null || true
     rm -f /etc/systemd/system/mtunnel-license.service
+    systemctl disable --now mtunnel-autohash.timer 2>/dev/null || true
+    rm -rf /etc/systemd/system/mtunnel-autohash.* /usr/local/lib/mtunnel /etc/mtunnel
     systemctl daemon-reload
 
     echo -e "${CYAN}→${NC} Xoá cấu hình Nginx..."
@@ -1981,12 +2039,13 @@ while true; do
     echo -e "  ${CYAN}[11]${NC} ${YELLOW}ĐỔI PORT HTTPS${NC}"
     echo -e "  ${CYAN}[12]${NC} ${YELLOW}QUẢN LÝ DNS ẢO${NC} (bảng server_id -> IP thật cho /api/resolve)"
     echo -e "  ${CYAN}[13]${NC} ${YELLOW}QUẢN LÝ DEVICE TOKEN${NC} (token riêng từng máy, xem/thu hồi)"
+    echo -e "  ${CYAN}[17]${NC} ${YELLOW}TỰ ĐỘNG LẤY HASH TỪ GITHUB RELEASE${NC}"
     echo -e "${BLUE}  ─────────────────────────────────────────────────${NC}"
     echo -e "  ${CYAN}[14]${NC} ${YELLOW}CẬP NHẬT PANEL TỪ GITHUB${NC} (bản mới nhất)"
     echo -e "  ${CYAN}[15]${NC} ${RED}GỠ CÀI ĐẶT${NC} (xoá toàn bộ MTunnel License Server)"
     echo -e "  ${CYAN}[16]${NC} ${WHITE}THOÁT${NC}"
     echo ""
-    read -p "Nhap lua chon [1-16]: " CHOICE
+    read -p "Nhap lua chon [1-17]: " CHOICE
     echo ""
 
     case "$CHOICE" in
@@ -2065,6 +2124,9 @@ while true; do
             ;;
         15)
             uninstall_all
+            ;;
+        17)
+            auto_hash_menu
             ;;
         16)
             echo "Tam biet."
